@@ -507,30 +507,16 @@ safeSetState(() {
                 if (_currentStep > 0) const SizedBox(width: 12),
                 Expanded(
                   flex: 2,
-                  child: ElevatedButton(
-                    onPressed: _canProceed()
-                        ? (_currentStep == _totalSteps - 1
-                              ? _submitRequest
-                              : _nextStep)
-                        : null,
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppTheme.primaryColor,
-                      padding: const EdgeInsets.symmetric(vertical: 16),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      disabledBackgroundColor: Colors.grey[300],
-                    ),
-                    child: Text(
-                      _currentStep == _totalSteps - 1
-                          ? AppLocalizations.of(context)!.requestTutorSubmitRequest
-                          : 'Continue',
-                      style: GoogleFonts.poppins(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w600,
-                        color: Colors.white,
-                      ),
-                    ),
+                  child: OnboardPrimaryButton(
+                    enabled: _canProceed(),
+                    onTap: _currentStep == _totalSteps - 1
+                        ? _submitRequest
+                        : _nextStep,
+                    label: _currentStep == _totalSteps - 1
+                        ? AppLocalizations.of(context)!.requestTutorSubmitRequest
+                        : Localizations.localeOf(context).languageCode == 'fr'
+                            ? 'Continuer'
+                            : 'Continue',
                   ),
                 ),
               ],

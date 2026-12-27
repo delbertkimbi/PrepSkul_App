@@ -138,6 +138,12 @@ class SkulMateTutorVoiceService {
           listenMode: ListenMode.dictation,
         ),
         onResult: (result) {
+          // A final recognition result may arrive after stop() when Mate starts
+          // speaking. Never submit that trailing result as another learner turn.
+          if (_speaking ||
+              privacyMute ||
+              state.value == TutorVoiceState.thinking)
+            return;
           _heard = result.recognizedWords;
           if (_heard.trim().isNotEmpty) _recognitionErrors = 0;
           if (state.value == TutorVoiceState.speaking &&

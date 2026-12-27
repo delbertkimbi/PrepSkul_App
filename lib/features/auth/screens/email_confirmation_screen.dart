@@ -21,6 +21,7 @@ class EmailConfirmationScreen extends StatefulWidget {
   final String email;
   final String fullName;
   final String? userRole;
+
   /// When true, shows a warning that the verification link expired
   final bool linkExpiredError;
 
@@ -110,7 +111,7 @@ class _EmailConfirmationScreenState extends State<EmailConfirmationScreen> {
     try {
       // Wait a moment for profile to be created by completeEmailVerification
       await Future.delayed(const Duration(milliseconds: 500));
-      
+
       // Check if this is a first-time signup by checking profile creation time
       // or if survey_completed is false/null
       // Also check user_type to ensure it was set correctly
@@ -119,7 +120,7 @@ class _EmailConfirmationScreenState extends State<EmailConfirmationScreen> {
           .select('survey_completed, created_at, user_type')
           .eq('id', user.id)
           .maybeSingle();
-      
+
       // If profile doesn't exist or user_type is missing, create it now
       if (profile == null ||
           profile['user_type'] == null ||
@@ -162,7 +163,8 @@ class _EmailConfirmationScreenState extends State<EmailConfirmationScreen> {
         return;
       }
 
-      final userRole = (profile['user_type'] as String?) ?? widget.userRole ?? '';
+      final userRole =
+          (profile['user_type'] as String?) ?? widget.userRole ?? '';
       if (userRole.isEmpty) {
         if (mounted) {
           NavigationService.resetStackNamed(context, '/role-selection');
@@ -171,7 +173,7 @@ class _EmailConfirmationScreenState extends State<EmailConfirmationScreen> {
       }
       final surveyCompleted = profile['survey_completed'] ?? false;
       final isFirstSignup = !surveyCompleted;
-      
+
       // Continue with navigation using the correct role
       await _navigateBasedOnRole(userRole, isFirstSignup, prefs);
     } catch (e) {
@@ -188,9 +190,13 @@ class _EmailConfirmationScreenState extends State<EmailConfirmationScreen> {
       }
     }
   }
-  
+
   /// Navigate based on user role after email verification
-  Future<void> _navigateBasedOnRole(String userRole, bool isFirstSignup, SharedPreferences prefs) async {
+  Future<void> _navigateBasedOnRole(
+    String userRole,
+    bool isFirstSignup,
+    SharedPreferences prefs,
+  ) async {
     final user = SupabaseService.currentUser;
     if (user == null || !mounted) return;
 
@@ -200,82 +206,92 @@ class _EmailConfirmationScreenState extends State<EmailConfirmationScreen> {
     }
 
     try {
-        // Save auth method preference
-        await prefs.setString('auth_method', 'email');
+      // Save auth method preference
+      await prefs.setString('auth_method', 'email');
 
-        // For new users, ensure survey_intro_seen is cleared so they see the intro screen
-        await prefs.setBool('survey_intro_seen', false);
-      LogService.info('Email user verification - cleared survey_intro_seen flag');
+      // For new users, ensure survey_intro_seen is cleared so they see the intro screen
+      await prefs.setBool('survey_intro_seen', false);
+      LogService.info(
+        'Email user verification - cleared survey_intro_seen flag',
+      );
 
-        // Clear stored signup data (no longer needed)
-        await prefs.remove('signup_user_role');
-        await prefs.remove('signup_full_name');
-        await prefs.remove('signup_email');
+      // Clear stored signup data (no longer needed)
+      await prefs.remove('signup_user_role');
+      await prefs.remove('signup_full_name');
+      await prefs.remove('signup_email');
 
-        // Navigate based on role
+      // Navigate based on role
       if (!mounted) return;
-      
-          if (userRole == 'tutor') {
-            // For tutors, check tutor-specific onboarding status
-            try {
-              final onboardingComplete = await TutorOnboardingProgressService.isOnboardingComplete(user.id);
-            final onboardingSkipped = await TutorOnboardingProgressService.isOnboardingSkipped(user.id);
-            
-              if (onboardingComplete || onboardingSkipped) {
-                // Tutor onboarding complete or skipped - go directly to dashboard
-                LogService.success('Tutor onboarding complete - navigating to dashboard');
-                NavigationService.resetStackNamed(context, '/tutor-nav');
-              } else {
-                // Check if it's a new tutor (no progress at all)
-                final progress = await TutorOnboardingProgressService.loadProgress(user.id);
+
+      if (userRole == 'tutor') {
+        // For tutors, check tutor-specific onboarding status
+        try {
+          final onboardingComplete =
+              await TutorOnboardingProgressService.isOnboardingComplete(
+                user.id,
+              );
+          final onboardingSkipped =
+              await TutorOnboardingProgressService.isOnboardingSkipped(user.id);
+
+          if (onboardingComplete || onboardingSkipped) {
+            // Tutor onboarding complete or skipped - go directly to dashboard
+            LogService.success(
+              'Tutor onboarding complete - navigating to dashboard',
+            );
+            NavigationService.resetStackNamed(context, '/tutor-nav');
+          } else {
+            // Check if it's a new tutor (no progress at all)
+            final progress = await TutorOnboardingProgressService.loadProgress(
+              user.id,
+            );
             if (progress == null && !onboardingSkipped) {
-                  // New tutor - show choice screen
-              LogService.success('New tutor signup - navigating to onboarding choice screen');
-              Navigator.pushReplacementNamed(context, '/tutor-onboarding-choice');
-            } else {
-                  // Has some progress - go to dashboard (they can continue from there)
-              LogService.success('Tutor with existing progress - navigating to dashboard');
-                  NavigationService.resetStackNamed(context, '/tutor-nav');
-                }
-              }
-            } catch (e) {
-              LogService.warning('Error checking tutor onboarding: $e - navigating to dashboard');
-              // On error, go to dashboard (better than blocking user)
-              NavigationService.resetStackNamed(context, '/tutor-nav');
-            }
-      } else if (userRole == 'student' || userRole == 'learner' || userRole == 'parent') {
-        // For first-time signup (student/parent/learner), always show survey intro
-        if (isFirstSignup) {
-          LogService.info('First signup detected - showing survey intro for $userRole');
-          Navigator.pushNamedAndRemoveUntil(
-            context,
-            '/survey-intro',
-            (route) => false,
-            arguments: {'userType': userRole},
-          );
-        } else {
-            // Show survey intro for students/parents who haven't seen it
-            final surveyIntroSeen = prefs.getBool('survey_intro_seen') ?? false;
-            if (!surveyIntroSeen) {
-              LogService.success('Navigating to survey intro screen for $userRole');
+              // New tutor - show choice screen
+              LogService.success(
+                'New tutor signup - navigating to onboarding choice screen',
+              );
               Navigator.pushReplacementNamed(
-              context,
-              '/survey-intro',
-              arguments: {'userType': userRole},
+                context,
+                '/tutor-onboarding-choice',
               );
             } else {
-            // Survey intro already seen, go to appropriate dashboard
-            final route = userRole == 'parent' ? '/parent-nav' : '/student-nav';
-            NavigationService.resetStackNamed(context, route);
-          }
+              // Has some progress - go to dashboard (they can continue from there)
+              LogService.success(
+                'Tutor with existing progress - navigating to dashboard',
+              );
+              NavigationService.resetStackNamed(context, '/tutor-nav');
             }
-          } else {
+          }
+        } catch (e) {
+          LogService.warning(
+            'Error checking tutor onboarding: $e - navigating to dashboard',
+          );
+          // On error, go to dashboard (better than blocking user)
+          NavigationService.resetStackNamed(context, '/tutor-nav');
+        }
+      } else if (userRole == 'student' ||
+          userRole == 'learner' ||
+          userRole == 'parent') {
+        if (!mounted) return;
+        if (isFirstSignup) {
+          Navigator.pushNamedAndRemoveUntil(
+            context,
+            '/profile-setup',
+            (route) => false,
+            arguments: {'userRole': userRole},
+          );
+        } else {
+          NavigationService.resetStackNamed(
+            context,
+            userRole == 'parent' ? '/parent-nav' : '/student-nav',
+          );
+        }
+      } else {
         LogService.info('Unknown role - navigating to profile setup');
-            NavigationService.resetStackNamed(
-              context,
-              '/profile-setup',
-              arguments: {'userRole': userRole},
-            );
+        NavigationService.resetStackNamed(
+          context,
+          '/profile-setup',
+          arguments: {'userRole': userRole},
+        );
       }
     } catch (e) {
       LogService.error('Error in _navigateBasedOnRole', e);
@@ -361,302 +377,318 @@ class _EmailConfirmationScreenState extends State<EmailConfirmationScreen> {
     final t = AppLocalizations.of(context)!;
     return StatusBarUtils.withLightStatusBar(
       Scaffold(
-      backgroundColor: OnboardPalette.cream,
-      resizeToAvoidBottomInset: true,
-      body: Stack(
-        children: [
-          // Curved wave background at top
-          
-          // Main content
-          SafeArea(
-            child: Column(
-              children: [
-                AuthPaperHeader(
-                  title: t.authCheckEmailTitle,
-                  subtitle: t.authCheckEmailSubtitle,
-                ),
+        backgroundColor: OnboardPalette.cream,
+        resizeToAvoidBottomInset: true,
+        body: Stack(
+          children: [
+            // Curved wave background at top
 
-                // Form content
-                Expanded(
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.symmetric(horizontal: 24.0),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.center,
-                      children: [
-                        const SizedBox(height: 24),
-                        if (widget.linkExpiredError) ...[
-                          Container(
-                            width: double.infinity,
-                            padding: const EdgeInsets.all(16),
-                            decoration: BoxDecoration(
-                              color: Colors.orange.shade50,
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(color: Colors.orange.shade200),
-                            ),
-                            child: Row(
-                              children: [
-                                Icon(Icons.warning_amber_rounded, color: Colors.orange.shade700),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: Text(
-                                    'The verification link expired. Request a new one below.',
-                                    style: GoogleFonts.poppins(
-                                      fontSize: 14,
-                                      color: AppTheme.textDark,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
+            // Main content
+            SafeArea(
+              child: Column(
+                children: [
+                  AuthPaperHeader(
+                    title: t.authCheckEmailTitle,
+                    subtitle: t.authCheckEmailSubtitle,
+                  ),
+
+                  // Form content
+                  Expanded(
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.symmetric(horizontal: 24.0),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
                           const SizedBox(height: 24),
-                        ],
-                        const SizedBox(height: 26),
-
-                        // Email icon
-                        Container(
-                          width: 100,
-                          height: 100,
-                          decoration: BoxDecoration(
-                            color: AppTheme.primaryColor.withOpacity(0.1),
-                            borderRadius: BorderRadius.circular(50),
-                          ),
-                          child: Icon(
-                            Icons.mark_email_read_outlined,
-                            size: 50,
-                            color: AppTheme.primaryColor,
-                            ),
-                        ),
-
-                        const SizedBox(height: 24),
-
-                        // Email address
-                        Text(
-                          widget.email,
-                          style: GoogleFonts.poppins(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w600,
-                            color: AppTheme.primaryColor,
-                          ),
-                          textAlign: TextAlign.center,
-                        ),
-
-                        const SizedBox(height: 8),
-
-                        if (_isProcessingVerification)
-                          Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 12),
-                            child: Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                const SizedBox(
-                                  width: 16,
-                                  height: 16,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    valueColor: AlwaysStoppedAnimation<Color>(
-                                      AppTheme.primaryColor,
-                                    ),
-                                  ),
+                          if (widget.linkExpiredError) ...[
+                            Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.all(16),
+                              decoration: BoxDecoration(
+                                color: Colors.orange.shade50,
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                  color: Colors.orange.shade200,
                                 ),
-                                const SizedBox(width: 8),
-                                Text(
-                                  t.authDetectedVerification,
-                                  style: GoogleFonts.poppins(
-                                    fontSize: 14,
-                                    color: AppTheme.textMedium,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          )
-                        else
-                          const SizedBox(height: 24),
-
-                        const SizedBox(height: 20),
-
-                        // Info box
-                        Container(
-                          padding: const EdgeInsets.all(20),
-                          decoration: BoxDecoration(
-                            color: AppTheme.primaryColor.withOpacity(0.05),
-                            borderRadius: BorderRadius.circular(16),
-                            border: Border.all(
-                              color: AppTheme.primaryColor.withOpacity(0.2),
-                              width: 1,
-                            ),
-                          ),
-                          child: Column(
-                            children: [
-                              Row(
-                                crossAxisAlignment: CrossAxisAlignment.start,
+                              ),
+                              child: Row(
                                 children: [
                                   Icon(
-                                    Icons.info_outline,
-                                    color: AppTheme.primaryColor,
-                                    size: 24,
+                                    Icons.warning_amber_rounded,
+                                    color: Colors.orange.shade700,
                                   ),
                                   const SizedBox(width: 12),
                                   Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          'What\'s next?',
-                                          style: GoogleFonts.poppins(
-                                            fontSize: 16,
-                                            fontWeight: FontWeight.w600,
-                                            color: AppTheme.textDark,
-                                          ),
-                                        ),
-                                        const SizedBox(height: 8),
-                                        Text(
-                                          widget.userRole == 'tutor'
-                                              ? '1. Check your inbox (and spam folder)\n2. Click the confirmation link\n3. Complete your tutor profile!'
-                                              : '1. Check your inbox (and spam folder)\n2. Click the confirmation link\n3. Find your perfect tutor!',
-                                          style: GoogleFonts.poppins(
-                                            fontSize: 14,
-                                            color: AppTheme.textMedium,
-                                            height: 1.6,
-                                          ),
-                                        ),
-                                      ],
+                                    child: Text(
+                                      'The verification link expired. Request a new one below.',
+                                      style: GoogleFonts.poppins(
+                                        fontSize: 14,
+                                        color: AppTheme.textDark,
+                                      ),
                                     ),
                                   ),
                                 ],
                               ),
-                            ],
+                            ),
+                            const SizedBox(height: 24),
+                          ],
+                          const SizedBox(height: 26),
+
+                          // Email icon
+                          Container(
+                            width: 100,
+                            height: 100,
+                            decoration: BoxDecoration(
+                              color: AppTheme.primaryColor.withOpacity(0.1),
+                              borderRadius: BorderRadius.circular(50),
+                            ),
+                            child: Icon(
+                              Icons.mark_email_read_outlined,
+                              size: 50,
+                              color: AppTheme.primaryColor,
+                            ),
                           ),
-                        ),
 
-                        const SizedBox(height: 32),
+                          const SizedBox(height: 24),
 
-                        // Resend email button
-                        SizedBox(
-                          width: double.infinity,
-                          height: 56,
-                          child: OutlinedButton.icon(
-                            onPressed:
-                                _resendCountdown > 0 ||
-                                    _isResending ||
-                                    _isProcessingVerification
-                                ? null
-                                : _resendEmail,
-                            icon: _isResending
-                                ? const SizedBox(
-                                    width: 20,
-                                    height: 20,
+                          // Email address
+                          Text(
+                            widget.email,
+                            style: GoogleFonts.poppins(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w600,
+                              color: AppTheme.primaryColor,
+                            ),
+                            textAlign: TextAlign.center,
+                          ),
+
+                          const SizedBox(height: 8),
+
+                          if (_isProcessingVerification)
+                            Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 12),
+                              child: Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  const SizedBox(
+                                    width: 16,
+                                    height: 16,
                                     child: CircularProgressIndicator(
                                       strokeWidth: 2,
+                                      valueColor: AlwaysStoppedAnimation<Color>(
+                                        AppTheme.primaryColor,
+                                      ),
                                     ),
-                                  )
-                                : const Icon(Icons.refresh_outlined),
-                            label: Text(
-                              _resendCountdown > 0
-                                  ? t.authResendEmail(_resendCountdown)
-                                  : t.authResendEmailButton,
-                              style: GoogleFonts.poppins(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                            style: OutlinedButton.styleFrom(
-                              side: BorderSide(
-                                color: AppTheme.primaryColor,
-                                width: 1.5,
-                                ),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                            ),
-                          ),
-                        ),
-
-                        const SizedBox(height: 24),
-
-                        // Change email link
-                        TextButton(
-                          onPressed: () {
-                            Navigator.of(context).pop();
-                          },
-                          child: Text(
-                            'Wrong email address?',
-                            style: GoogleFonts.poppins(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w500,
-                              color: AppTheme.textMedium,
-                            ),
-                          ),
-                        ),
-
-                        const SizedBox(height: 12),
-
-                        // Help text with clickable contact support
-                        RichText(
-                          textAlign: TextAlign.center,
-                          text: TextSpan(
-                            style: GoogleFonts.poppins(
-                              fontSize: 13,
-                              color: AppTheme.textLight,
-                              height: 1.5,
-                            ),
-                            children: [
-                              TextSpan(
-                                text: t.authDidntReceiveEmail.split('contact support')[0].trim(),
-                              ),
-                              const TextSpan(text: ' '),
-                              WidgetSpan(
-                                child: GestureDetector(
-                                  onTap: () async {
-                                    try {
-                                      await WhatsAppSupportService.contactSupportForEmailVerification(
-                                        email: widget.email,
-                                      );
-                                    } catch (e) {
-                                      if (mounted) {
-                                        ScaffoldMessenger.of(context).showSnackBar(
-                                          SnackBar(
-                                            content: Text(
-                                              'WhatsApp is not installed. Please install WhatsApp to contact support.',
-                                              style: GoogleFonts.poppins(),
-                                            ),
-                                            backgroundColor: Colors.red,
-                                          ),
-                                        );
-                                      }
-                                    }
-                                  },
-                                  child: Text(
-                                    'contact support',
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Text(
+                                    t.authDetectedVerification,
                                     style: GoogleFonts.poppins(
-                                      fontSize: 13,
+                                      fontSize: 14,
+                                      color: AppTheme.textMedium,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            )
+                          else
+                            const SizedBox(height: 24),
+
+                          const SizedBox(height: 20),
+
+                          // Info box
+                          Container(
+                            padding: const EdgeInsets.all(20),
+                            decoration: BoxDecoration(
+                              color: AppTheme.primaryColor.withOpacity(0.05),
+                              borderRadius: BorderRadius.circular(16),
+                              border: Border.all(
+                                color: AppTheme.primaryColor.withOpacity(0.2),
+                                width: 1,
+                              ),
+                            ),
+                            child: Column(
+                              children: [
+                                Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Icon(
+                                      Icons.info_outline,
                                       color: AppTheme.primaryColor,
-                                      fontWeight: FontWeight.w600,
-                                      decoration: TextDecoration.underline,
+                                      size: 24,
+                                    ),
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            'What\'s next?',
+                                            style: GoogleFonts.poppins(
+                                              fontSize: 16,
+                                              fontWeight: FontWeight.w600,
+                                              color: AppTheme.textDark,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 8),
+                                          Text(
+                                            widget.userRole == 'tutor'
+                                                ? '1. Check your inbox (and spam folder)\n2. Click the confirmation link\n3. Complete your tutor profile!'
+                                                : '1. Check your inbox (and spam folder)\n2. Click the confirmation link\n3. Find your perfect tutor!',
+                                            style: GoogleFonts.poppins(
+                                              fontSize: 14,
+                                              color: AppTheme.textMedium,
+                                              height: 1.6,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+
+                          const SizedBox(height: 32),
+
+                          // Resend email button
+                          SizedBox(
+                            width: double.infinity,
+                            height: 56,
+                            child: OutlinedButton.icon(
+                              onPressed:
+                                  _resendCountdown > 0 ||
+                                      _isResending ||
+                                      _isProcessingVerification
+                                  ? null
+                                  : _resendEmail,
+                              icon: _isResending
+                                  ? const SizedBox(
+                                      width: 20,
+                                      height: 20,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                      ),
+                                    )
+                                  : const Icon(Icons.refresh_outlined),
+                              label: Text(
+                                _resendCountdown > 0
+                                    ? t.authResendEmail(_resendCountdown)
+                                    : t.authResendEmailButton,
+                                style: GoogleFonts.poppins(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              style: OutlinedButton.styleFrom(
+                                side: BorderSide(
+                                  color: AppTheme.primaryColor,
+                                  width: 1.5,
+                                ),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                              ),
+                            ),
+                          ),
+
+                          const SizedBox(height: 24),
+
+                          // Change email link
+                          TextButton(
+                            onPressed: () {
+                              Navigator.of(context).pop();
+                            },
+                            child: Text(
+                              'Wrong email address?',
+                              style: GoogleFonts.poppins(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w500,
+                                color: AppTheme.textMedium,
+                              ),
+                            ),
+                          ),
+
+                          const SizedBox(height: 12),
+
+                          // Help text with clickable contact support
+                          RichText(
+                            textAlign: TextAlign.center,
+                            text: TextSpan(
+                              style: GoogleFonts.poppins(
+                                fontSize: 13,
+                                color: AppTheme.textLight,
+                                height: 1.5,
+                              ),
+                              children: [
+                                TextSpan(
+                                  text: t.authDidntReceiveEmail
+                                      .split('contact support')[0]
+                                      .trim(),
+                                ),
+                                const TextSpan(text: ' '),
+                                WidgetSpan(
+                                  child: GestureDetector(
+                                    onTap: () async {
+                                      try {
+                                        await WhatsAppSupportService.contactSupportForEmailVerification(
+                                          email: widget.email,
+                                        );
+                                      } catch (e) {
+                                        if (mounted) {
+                                          ScaffoldMessenger.of(
+                                            context,
+                                          ).showSnackBar(
+                                            SnackBar(
+                                              content: Text(
+                                                'WhatsApp is not installed. Please install WhatsApp to contact support.',
+                                                style: GoogleFonts.poppins(),
+                                              ),
+                                              backgroundColor: Colors.red,
+                                            ),
+                                          );
+                                        }
+                                      }
+                                    },
+                                    child: Text(
+                                      'contact support',
+                                      style: GoogleFonts.poppins(
+                                        fontSize: 13,
+                                        color: AppTheme.primaryColor,
+                                        fontWeight: FontWeight.w600,
+                                        decoration: TextDecoration.underline,
+                                      ),
                                     ),
                                   ),
                                 ),
-                              ),
-                              TextSpan(
-                                text: t.authDidntReceiveEmail.toLowerCase().contains('contact support')
-                                    ? t.authDidntReceiveEmail.split(RegExp(r'contact support', caseSensitive: false))[1]
-                                    : '',
-                              ),
-                            ],
+                                TextSpan(
+                                  text:
+                                      t.authDidntReceiveEmail
+                                          .toLowerCase()
+                                          .contains('contact support')
+                                      ? t.authDidntReceiveEmail.split(
+                                          RegExp(
+                                            r'contact support',
+                                            caseSensitive: false,
+                                          ),
+                                        )[1]
+                                      : '',
+                                ),
+                              ],
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
-    ),
     );
   }
 }
-

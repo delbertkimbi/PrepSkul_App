@@ -1,3 +1,4 @@
+import '../widgets/mate_preparing.dart';
 import '../widgets/mate_tutor_recommendations.dart';
 import 'package:prepskul/core/widgets/mascot_state.dart';
 import 'dart:async';
@@ -693,7 +694,9 @@ class _SkulMateHomeScreenState extends State<SkulMateHomeScreen>
                   child: Row(
                     children: [
                       AliveMate(
-                        state: _busy
+                        state: speaking
+                            ? null
+                            : _busy
                             ? MascotState.thinking
                             : _reaction == SkulMateMascotState.success
                             ? MascotState.success
@@ -887,27 +890,7 @@ class _SkulMateHomeScreenState extends State<SkulMateHomeScreen>
                             turn.surface == null)
                           _buildFollowUp(copy),
                       ],
-                      if (_busy)
-                        Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 16),
-                          child: Row(
-                            children: [
-                              const AliveMate(
-                                mood: Mood.thinking,
-                                state: MascotState.thinking,
-                                size: 52,
-                              ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: Text(
-                                  copy.isFrench
-                                      ? 'Mate prépare ton explication…'
-                                      : 'Mate is preparing your explanation…',
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
+                      if (_busy && !speaking) MatePreparing(french: copy.isFrench),
                       if (_error != null) _buildConnectionNotice(copy),
                     ],
                   ),

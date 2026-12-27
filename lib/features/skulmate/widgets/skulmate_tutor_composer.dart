@@ -121,14 +121,7 @@ class SkulMateTutorComposer extends StatelessWidget {
                               minimumSize: const Size(48, 48),
                             ),
                             icon: busy
-                                ? const SizedBox(
-                                    width: 16,
-                                    height: 16,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                      color: Colors.white,
-                                    ),
-                                  )
+                                ? const Icon(Icons.more_horiz_rounded, color: AppTheme.primaryColor)
                                 : Icon(
                                     hasText
                                         ? PhosphorIcons.arrowUp

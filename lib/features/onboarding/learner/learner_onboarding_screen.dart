@@ -98,6 +98,9 @@ class _LearnerOnboardingScreenState extends State<LearnerOnboardingScreen> {
         });
         return;
       } else {
+        final savedStep = await LearnerOnboardingPersist.loadDraftStepId();
+        final completed = savedStep == 'ready' ||
+            await LearnerOnboardingPersist.loadDraftStep() == 999;
         // Authentication routes return here with the saved answers.
         // Present the plan choice only now; persist the profile on completion.
         if (mounted) {
@@ -107,7 +110,8 @@ class _LearnerOnboardingScreenState extends State<LearnerOnboardingScreen> {
             _countryOther.text = draft.countryOther ?? '';
             _cityOther.text = draft.cityOther ?? '';
             _subjectOther.text = draft.subjectOther ?? '';
-            _index = _steps.length - 1;
+            final resume = _steps.indexWhere((step) => step.name == savedStep);
+            _index = completed ? _steps.length - 1 : (resume < 0 ? 0 : resume);
           });
           return;
         }
@@ -482,6 +486,9 @@ class _LearnerOnboardingScreenState extends State<LearnerOnboardingScreen> {
       title: title,
       mood: _mood,
       speaking: _tts.speaking,
+      listenLabel: _c.listen,
+      onListen: () => _toggleVoice(title, null),
+      voiceEnabled: _answers.voiceOut,
       child: child,
     );
   }
@@ -522,7 +529,15 @@ class _LearnerOnboardingScreenState extends State<LearnerOnboardingScreen> {
       LearnerOnboardStep.welcome => Column(
         children: [
           const SizedBox(height: 16),
-          prepMate(mood: _welcomeTyped ? Mood.idle : Mood.wave, size: 228),
+          ValueListenableBuilder<bool>(
+            valueListenable: _tts.speaking,
+            builder: (context, speaking, _) => prepMate(
+              mood: speaking
+                  ? Mood.talk
+                  : (_welcomeTyped ? Mood.idle : Mood.wave),
+              size: 228,
+            ),
+          ),
           const SizedBox(height: 18),
           OnboardSpeech(
             title: _c.welcomeTitle,

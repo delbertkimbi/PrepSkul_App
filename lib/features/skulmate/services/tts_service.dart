@@ -27,6 +27,7 @@ class TTSService {
   double _speechRate = kIsWeb ? 0.8 : 0.55;
   String? _activeSpeakText;
   Timer? _debounceTimer;
+  int _utteranceGeneration = 0;
 
   /// Initialize TTS service
   Future<void> initialize() async {
@@ -95,7 +96,9 @@ class TTSService {
     }
   }
 
+  bool _matchedVoice = false;
   Future<void> _preferNeuralVoice() async {
+    _matchedVoice = false;
     try {
       final raw = await _flutterTts!.getVoices;
       if (raw is! List) return;
@@ -131,11 +134,12 @@ class TTSService {
           bestScore = score;
         }
       }
-      if (picked == null || picked['name'] == null) return;
+      if (picked == null || picked['name'] == null || bestScore < 10) return;
       await _flutterTts!.setVoice({
         'name': '${picked['name']}',
         'locale': '${picked['locale'] ?? _currentLanguage}',
       });
+      _matchedVoice = true;
     } catch (_) {}
   }
 
@@ -176,21 +180,26 @@ class TTSService {
   /// Use this when you need to wait before advancing (e.g. wrong-answer explanation).
   Future<void> speakAndWait(String text, {Duration? timeout}) async {
     if (!_isEnabled || text.isEmpty) return;
-    await stop();
+    final generation = ++_utteranceGeneration;
+    await _stopPlayback();
+    if (generation != _utteranceGeneration) return;
     if (await _bundledVoice.speak(text, (value) => speaking.value = value)) {
       return;
     }
+    if (generation != _utteranceGeneration) return;
     if (await _cloudVoice.speak(
       text,
       _currentLanguage,
       (value) => speaking.value = value,
     ))
       return;
+    if (generation != _utteranceGeneration) return;
     if (!_isInitialized) await ensureInitialized();
-    if (!_isInitialized) return;
-    if (kIsWeb) await _preferNeuralVoice();
+    if (!_isInitialized || generation != _utteranceGeneration) return;
+    if (!_matchedVoice) await _preferNeuralVoice();
+    if (!_matchedVoice) return;
 
-    await stop();
+    if (generation != _utteranceGeneration) return;
     final completer = Completer<void>();
     _speakCompleter = completer;
     _activeSpeakText = text;
@@ -226,6 +235,11 @@ class TTSService {
 
   /// Stop current speech
   Future<void> stop() async {
+    _utteranceGeneration++;
+    await _stopPlayback();
+  }
+
+  Future<void> _stopPlayback() async {
     await _cloudVoice.stop();
     await _bundledVoice.stop();
     speaking.value = false;

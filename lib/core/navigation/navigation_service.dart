@@ -1,3 +1,5 @@
+import 'package:prepskul/features/onboarding/learner/learner_onboarding_persist.dart';
+
 /// Navigation Service
 ///
 /// Centralized navigation logic with route determination, guards, and deep link queue
@@ -134,25 +136,31 @@ class NavigationService {
       // A user object can exist even if the session refresh failed
       final user = SupabaseService.currentUser;
       final session = SupabaseService.client.auth.currentSession;
-      
+
       // If user exists but session is null/invalid, user is not actually authenticated
       if (user != null && session != null) {
-        LogService.success('[NAV_SERVICE] User authenticated via Supabase with valid session');
-        
+        LogService.success(
+          '[NAV_SERVICE] User authenticated via Supabase with valid session',
+        );
+
         // Check connectivity - if offline, use cached profile data
         final connectivity = ConnectivityService();
         await connectivity.initialize();
         final isOnline = await connectivity.checkConnectivity();
-        
+
         Map<String, dynamic>? profile;
-        
+
         if (!isOnline) {
           LogService.info('[NAV_SERVICE] Offline - checking cached profile');
           // Try to get cached profile
-          final cachedProfile = await OfflineCacheService.getCachedUserProfile(user.id);
+          final cachedProfile = await OfflineCacheService.getCachedUserProfile(
+            user.id,
+          );
           if (cachedProfile != null) {
             profile = await _enrichProfileFromPrefs(cachedProfile, user.id);
-            LogService.success('[NAV_SERVICE] Using cached profile data (offline mode)');
+            LogService.success(
+              '[NAV_SERVICE] Using cached profile data (offline mode)',
+            );
           } else {
             profile = await _prefsSyntheticProfile(user.id);
             if (profile != null) {
@@ -188,7 +196,8 @@ class NavigationService {
                 );
               }
             }
-            if (profile == null && (isTimeout || _isTransientAuthNetworkError(e))) {
+            if (profile == null &&
+                (isTimeout || _isTransientAuthNetworkError(e))) {
               profile = await _prefsSyntheticProfile(user.id);
               if (profile != null) {
                 LogService.warning(
@@ -201,9 +210,8 @@ class NavigationService {
             }
           }
         }
-        
-        try {
 
+        try {
           if (profile == null) {
             LogService.debug(
               '⚠️ [NAV_SERVICE] Authenticated user has no profile - redirecting to role selection',
@@ -217,12 +225,16 @@ class NavigationService {
             final prefs = await SharedPreferences.getInstance();
             final cachedUserId = prefs.getString('user_id');
             final currentUserId = user.id;
-            
+
             // CRITICAL: Verify user ID matches before syncing
             // If different user detected, clear old session data first
             if (cachedUserId != null && cachedUserId != currentUserId) {
-              LogService.warning('[NAV_SERVICE] Different user detected! Clearing old session data.');
-              LogService.warning('[NAV_SERVICE] Cached user: $cachedUserId, Current user: $currentUserId');
+              LogService.warning(
+                '[NAV_SERVICE] Different user detected! Clearing old session data.',
+              );
+              LogService.warning(
+                '[NAV_SERVICE] Cached user: $cachedUserId, Current user: $currentUserId',
+              );
               // Clear old session data
               await prefs.remove('is_logged_in');
               await prefs.remove('user_role');
@@ -238,12 +250,11 @@ class NavigationService {
               await HomeStatsPrefs.clearForUser(prefs, cachedUserId);
               await HomeStatsPrefs.clearLegacy(prefs);
             }
-            
+
             final localIsLoggedIn = prefs.getBool('is_logged_in') ?? false;
 
             if (!localIsLoggedIn) {
-              final profileRole =
-                  profile['user_type']?.toString().trim() ?? '';
+              final profileRole = profile['user_type']?.toString().trim() ?? '';
               await AuthService.saveSession(
                 userId: currentUserId,
                 userRole: profileRole,
@@ -251,10 +262,15 @@ class NavigationService {
                 fullName: profile['full_name'] ?? '',
                 surveyCompleted: profile['survey_completed'] ?? false,
               );
-              LogService.success('[NAV_SERVICE] Session synced to local storage for user: ${profile['full_name']} (${profile['user_type']})');
+              LogService.success(
+                '[NAV_SERVICE] Session synced to local storage for user: ${profile['full_name']} (${profile['user_type']})',
+              );
             }
 
-            final resolvedRole = await _resolveUserType(profile, isOnline: isOnline);
+            final resolvedRole = await _resolveUserType(
+              profile,
+              isOnline: isOnline,
+            );
             if (resolvedRole == null) {
               LogService.debug(
                 '[NAV_SERVICE] user_type missing and no cached role — redirecting to role selection',
@@ -270,12 +286,17 @@ class NavigationService {
 
             final userRole = resolvedRole;
             LogService.debug('[NAV_SERVICE] User role from profile: $userRole');
-            LogService.debug('[NAV_SERVICE] User email: ${user.email ?? "unknown"}');
-            if (userRole == 'tutor' && user.email?.contains('student') == true) {
-              LogService.warning('[NAV_SERVICE] WARNING: User has tutor role but email suggests student!');
+            LogService.debug(
+              '[NAV_SERVICE] User email: ${user.email ?? "unknown"}',
+            );
+            if (userRole == 'tutor' &&
+                user.email?.contains('student') == true) {
+              LogService.warning(
+                '[NAV_SERVICE] WARNING: User has tutor role but email suggests student!',
+              );
             }
             final hasCompletedSurvey = profile['survey_completed'] ?? false;
-            
+
             // If user_type exists and is valid (student, parent, or tutor), continue with normal flow
             // Don't redirect to role selection for email signups who already selected their role
 
@@ -283,18 +304,28 @@ class NavigationService {
             // after auth (even if survey/profile setup isn't completed yet).
             final pendingTutorId = await getAndClearPendingTutorLink();
             if (pendingTutorId != null) {
-              if (userRole == 'student' || userRole == 'learner' || userRole == 'parent') {
-                LogService.debug('[NAV_SERVICE] Navigating to pending tutor profile (pre-survey): $pendingTutorId');
+              if (userRole == 'student' ||
+                  userRole == 'learner' ||
+                  userRole == 'parent') {
+                LogService.debug(
+                  '[NAV_SERVICE] Navigating to pending tutor profile (pre-survey): $pendingTutorId',
+                );
                 return NavigationResult(
                   '/tutor/$pendingTutorId',
                   arguments: {'tutorId': pendingTutorId},
                 );
               } else {
-                LogService.debug('[NAV_SERVICE] Pending tutor link present but user is tutor; navigating to dashboard');
+                LogService.debug(
+                  '[NAV_SERVICE] Pending tutor link present but user is tutor; navigating to dashboard',
+                );
                 final result = _getDashboardRoute(userRole);
                 _analytics.trackRouteDetermined(
                   result.route,
-                  metadata: {'user_role': userRole, 'source': 'supabase', 'pending_tutor_skipped': true},
+                  metadata: {
+                    'user_role': userRole,
+                    'source': 'supabase',
+                    'pending_tutor_skipped': true,
+                  },
                 );
                 return result;
               }
@@ -329,7 +360,9 @@ class NavigationService {
               final prefs = await SharedPreferences.getInstance();
               final cachedRole = prefs.getString('user_role');
               final cachedLoggedIn = prefs.getBool('is_logged_in') ?? false;
-              if (cachedLoggedIn && cachedRole != null && cachedRole.isNotEmpty) {
+              if (cachedLoggedIn &&
+                  cachedRole != null &&
+                  cachedRole.isNotEmpty) {
                 LogService.info(
                   '[NAV_SERVICE] Transient auth/network error - preserving cached route for role: $cachedRole',
                 );
@@ -340,11 +373,13 @@ class NavigationService {
 
           // If error is due to invalid session/auth, redirect to login
           final errorStr = e.toString().toLowerCase();
-          if (errorStr.contains('not authenticated') || 
+          if (errorStr.contains('not authenticated') ||
               errorStr.contains('invalid') ||
               errorStr.contains('session') ||
               errorStr.contains('unauthorized')) {
-            LogService.warning('[NAV_SERVICE] Session invalid - redirecting to login');
+            LogService.warning(
+              '[NAV_SERVICE] Session invalid - redirecting to login',
+            );
             // Clear invalid session
             try {
               await SupabaseService.signOut();
@@ -353,7 +388,7 @@ class NavigationService {
             }
             return NavigationResult('/auth-method-selection');
           }
-          
+
           _analytics.trackNavigationError(
             '/',
             'Error fetching profile: $e',
@@ -372,14 +407,17 @@ class NavigationService {
           );
           return _getDashboardRoute(cachedRole);
         }
-        LogService.warning('[NAV_SERVICE] User exists but no usable cached session - redirecting to login');
+        LogService.warning(
+          '[NAV_SERVICE] User exists but no usable cached session - redirecting to login',
+        );
         return NavigationResult('/auth-method-selection');
       }
 
       // PRIORITY 2: Check local storage (Only if Supabase session check failed or returned no user)
       final prefs = await SharedPreferences.getInstance();
-      final hasCompletedOnboarding = prefs.getBool('onboarding_completed') ?? false;
-      
+      final hasCompletedOnboarding =
+          prefs.getBool('onboarding_completed') ?? false;
+
       // If offline but local session exists, keep users on dashboards
       final connectivity = ConnectivityService();
       await connectivity.initialize();
@@ -388,11 +426,13 @@ class NavigationService {
         final isLoggedIn = await AuthService.isLoggedIn();
         final userRole = await AuthService.getUserRole();
         if (isLoggedIn && userRole != null && userRole.isNotEmpty) {
-          LogService.info('[NAV_SERVICE] Offline with cached session - routing to dashboard');
+          LogService.info(
+            '[NAV_SERVICE] Offline with cached session - routing to dashboard',
+          );
           return _getDashboardRoute(userRole);
         }
       }
-      
+
       // If we reach here, it means user is NOT authenticated via Supabase (or we couldn't verify)
       // So now we check onboarding status
       if (!hasCompletedOnboarding) {
@@ -401,7 +441,7 @@ class NavigationService {
       final isLoggedIn = await AuthService.isLoggedIn();
       final hasSupabaseSession = SupabaseService.isAuthenticated;
       final hasCompletedSurvey = await AuthService.isSurveyCompleted();
-      
+
       // CRITICAL FIX: If Supabase session exists, always fetch user role from database
       // NEVER use SharedPreferences as fallback when Supabase session is valid
       String? userRole;
@@ -413,9 +453,13 @@ class NavigationService {
               .eq('id', SupabaseService.currentUser!.id)
               .maybeSingle();
           userRole = profile?['user_type'] as String?;
-          LogService.debug('[NAV_SERVICE] Fetched user role from database: $userRole');
+          LogService.debug(
+            '[NAV_SERVICE] Fetched user role from database: $userRole',
+          );
         } catch (e) {
-          LogService.warning('[NAV_SERVICE] Error fetching user role from DB: $e - falling back to SharedPreferences');
+          LogService.warning(
+            '[NAV_SERVICE] Error fetching user role from DB: $e - falling back to SharedPreferences',
+          );
           // Only fall back to SharedPreferences if database fetch fails
           userRole = await AuthService.getUserRole();
         }
@@ -429,7 +473,7 @@ class NavigationService {
       );
 
       NavigationResult result;
-      
+
       // For tutors, check tutor-specific onboarding first (not general onboarding)
       // Tutors should go directly to dashboard if they've completed tutor onboarding
       if (userRole == 'tutor' && (isLoggedIn || hasSupabaseSession)) {
@@ -437,16 +481,25 @@ class NavigationService {
           final userId = await AuthService.getCurrentUser();
           final userIdStr = userId['userId'] as String?;
           if (userIdStr != null && userIdStr.isNotEmpty) {
-            final onboardingSkipped = await TutorOnboardingProgressService.isOnboardingSkipped(userIdStr);
-            final onboardingComplete = await TutorOnboardingProgressService.isOnboardingComplete(userIdStr);
-            
+            final onboardingSkipped =
+                await TutorOnboardingProgressService.isOnboardingSkipped(
+                  userIdStr,
+                );
+            final onboardingComplete =
+                await TutorOnboardingProgressService.isOnboardingComplete(
+                  userIdStr,
+                );
+
             if (onboardingComplete || onboardingSkipped) {
               // Tutor onboarding complete or skipped - go directly to dashboard
-              LogService.success('Tutor onboarding complete - navigating to dashboard');
+              LogService.success(
+                'Tutor onboarding complete - navigating to dashboard',
+              );
               result = _getDashboardRoute('tutor');
             } else {
               // Check if it's a new tutor (no progress at all)
-              final progress = await TutorOnboardingProgressService.loadProgress(userIdStr);
+              final progress =
+                  await TutorOnboardingProgressService.loadProgress(userIdStr);
               if (progress == null && !onboardingSkipped) {
                 // New tutor - show choice screen
                 result = NavigationResult('/tutor-onboarding-choice');
@@ -488,10 +541,15 @@ class NavigationService {
         result = NavigationResult('/auth-method-selection');
       } else if (!hasCompletedSurvey && userRole != null) {
         // Check if user has seen the survey intro screen
-        final surveyIntroSeen = prefs.getBool('survey_intro_seen') ?? false;
-        
+        final surveyIntroSeen =
+            (prefs.getBool('survey_intro_seen') ?? false) ||
+            await LearnerOnboardingPersist.loadDraft() != null;
+
         // For students and parents, show intro screen first (if not seen)
-        if ((userRole == 'student' || userRole == 'learner' || userRole == 'parent') && !surveyIntroSeen) {
+        if ((userRole == 'student' ||
+                userRole == 'learner' ||
+                userRole == 'parent') &&
+            !surveyIntroSeen) {
           result = NavigationResult(
             '/survey-intro',
             arguments: {'userType': userRole},
@@ -508,15 +566,21 @@ class NavigationService {
         if (pendingTutorId != null) {
           // Navigate to tutor profile if user is student/parent
           // Navigate to dashboard if user is tutor (can't book themselves)
-          if (userRole == 'student' || userRole == 'learner' || userRole == 'parent') {
-            LogService.debug('[NAV_SERVICE] Navigating to pending tutor profile: $pendingTutorId');
+          if (userRole == 'student' ||
+              userRole == 'learner' ||
+              userRole == 'parent') {
+            LogService.debug(
+              '[NAV_SERVICE] Navigating to pending tutor profile: $pendingTutorId',
+            );
             result = NavigationResult(
               '/tutor/$pendingTutorId',
               arguments: {'tutorId': pendingTutorId},
             );
           } else {
             // Tutor viewing another tutor - go to dashboard
-            LogService.debug('[NAV_SERVICE] User is tutor, navigating to dashboard instead of tutor profile');
+            LogService.debug(
+              '[NAV_SERVICE] User is tutor, navigating to dashboard instead of tutor profile',
+            );
             result = _getDashboardRoute(userRole);
           }
         } else {
@@ -594,8 +658,7 @@ class NavigationService {
   Future<void> navigateAndResetStack(
     String route, {
     Map<String, dynamic>? arguments,
-  }) =>
-      navigateToRoute(route, arguments: arguments, clearStack: true);
+  }) => navigateToRoute(route, arguments: arguments, clearStack: true);
 
   /// Direct stack reset when [NavigationService] is not ready.
   static void resetStackNamed(
@@ -603,11 +666,9 @@ class NavigationService {
     String route, {
     Object? arguments,
   }) {
-    Navigator.of(context).pushNamedAndRemoveUntil(
-      route,
-      (route) => false,
-      arguments: arguments,
-    );
+    Navigator.of(
+      context,
+    ).pushNamedAndRemoveUntil(route, (route) => false, arguments: arguments);
   }
 
   /// Navigate to route with guards and state management
@@ -618,7 +679,9 @@ class NavigationService {
     bool clearStack = false,
   }) async {
     if (!isReady) {
-      LogService.warning('[NAV_SERVICE] Navigation not ready, queueing route: $route');
+      LogService.warning(
+        '[NAV_SERVICE] Navigation not ready, queueing route: $route',
+      );
       // Queue for later if not ready
       _pendingDeepLinks.add(
         Uri(
@@ -747,7 +810,9 @@ class NavigationService {
       final tutorId = prefs.getString('pending_tutor_deep_link');
       if (tutorId != null) {
         await prefs.remove('pending_tutor_deep_link');
-        LogService.debug('📤 [NAV_SERVICE] Pending tutor link retrieved and cleared: $tutorId');
+        LogService.debug(
+          '📤 [NAV_SERVICE] Pending tutor link retrieved and cleared: $tutorId',
+        );
       }
       return tutorId;
     } catch (e) {
@@ -770,7 +835,9 @@ class NavigationService {
   /// Process all pending deep links
   Future<void> processPendingDeepLinks() async {
     if (!isReady) {
-      LogService.warning('[NAV_SERVICE] Navigation not ready, cannot process deep links');
+      LogService.warning(
+        '[NAV_SERVICE] Navigation not ready, cannot process deep links',
+      );
       return;
     }
 
